@@ -104,6 +104,39 @@ run for this app.
 Suggested order: `grace` first (large text is the never-rendered case), then `layla`
 (RTL), then `kenji` or `omar` (network).
 
+
+## Runs so far (18 December 2026)
+
+| Run | Build | Agent | Outcome |
+|---|---|---|---|
+| 50347736963 | failed | not reached | archive 218 has no Thmanyah fonts, Kotlin compile fails |
+| 50350006533 | failed | not reached | same, because the archive's own `.gitignore` ignores `thmanyah*.otf` and a plain `git add -A` dropped them |
+| 50350431854 | success | died on turn 1 | `429 rate_limit_error` from OpenRouter's Gemma free pool |
+| 50351974669 | success | died on turn 6 | `503 content safety screening is temporarily unavailable` (gateway); 1 screenshot captured, 0 reports |
+
+**What is proven:** the build leg works from the private app repo (Gradle 8.7 through
+the `android_build` override, debug APK, no keystore), the emulator leg works, the
+encrypted results decrypt with the private key, and the whole chain runs on free
+runners.
+
+**What is not proven:** the model leg, on the free tier only. Two free models in a row
+failed upstream of us (Google's Gemma pool throttled, then the gateway's safety
+screening unavailable), both before the agent could write anything. A paid model would
+cost roughly $0.16 to $0.36 per phone by the project's own published runs, which is the
+owner's decision and not something to spend without it. Next attempt: retry the same
+free model later, at no cost.
+
+**The one real finding so far,** from the single screenshot run 50351974669 captured
+(launch screen, Pixel 7, font_scale 2.0, increase contrast): the bottom navigation
+labels are clipped at both screen edges. "الإعدادات" renders cut as "الإعدادا" on the
+right and "المحادثة" is cut on the left, with the five labels crowding the bar. The
+permission card above wraps cleanly and the large serif headline is intact, so the
+defect is the nav bar at 200%, not text scaling in general.
+
+The screenshot itself is **not** committed here: this repo is public and the app is
+private. It lives in the run artifacts (`results-grace` of run 50351974669) and decrypts
+with the private key into `runs/50351974669/grace/results/grace/01.png`.
+
 ## Cost and limits
 
 - Runners: GitHub-hosted, free minutes because this repo is public. The Android jobs
