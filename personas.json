@@ -490,7 +490,7 @@
       "android_api": 34,
       "font_scale": 1.0,
       "theme": "light",
-      "network": "4g"
+      "network": "slow"
     }
   }
 ]
