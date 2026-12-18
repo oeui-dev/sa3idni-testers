@@ -24,6 +24,8 @@
 
 </div>
 
+> **This repo is set up for the sa3idni Android app.** The one-command run, the build flags and the persona list are in [SA3IDNI.md](SA3IDNI.md).
+
 > [!TIP]
 > **Testing a website?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) runs persona testers in desktop and phone browsers from Claude Code, and turns each path into a Playwright test.
 
