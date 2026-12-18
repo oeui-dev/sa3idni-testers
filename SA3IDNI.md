@@ -22,6 +22,32 @@ Missing, and it is the only thing missing:
 - the `LLM_API_KEY` secret (an OpenRouter key). Until it exists the agent step stops
   with `llm_base_url is set, but the LLM_API_KEY secret is empty`.
 
+
+## Why the first run failed (18 December 2026, run 50347736963)
+
+The build job failed, and the cause is the archived source, not the harness: the archive
+leaves out the Thmanyah font files (`tools/archive-source.sh` has
+`--exclude='thmanyah*.otf'`), while `app/src/main/java/ma/sa3idni20/ui/Theme.kt`
+references 15 `R.font.thmanyah*` resources. `res/font/` in the archive holds only the
+three Noto Sans Arabic TTFs. So the source as archived cannot compile anywhere.
+
+The decrypted build log ends with:
+
+```
+> Task :app:compileDebugKotlin FAILED
+e: .../ui/Theme.kt:32:36 Unresolved reference: thmanyahsans_light
+e: .../ui/Theme.kt:40:36 Unresolved reference: thmanyahserifdisplay_light
+   (13 more of the same)
+BUILD FAILED in 1m 52s
+```
+
+Gradle 8.7 itself was fine (28 tasks, then Kotlin compilation), so the wrapper
+workaround below is correct and does not need changing. No agent ran, so that run
+produced no findings and spent nothing on the model.
+
+Fix: the app repo gets a second archive that includes the Thmanyah `.otf` files. Do not
+patch `ui/Theme.kt` to dodge this: the point of the run is his real typeface at 200%.
+
 ## The one command
 
 ```bash
