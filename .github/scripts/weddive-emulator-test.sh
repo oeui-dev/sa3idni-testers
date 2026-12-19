@@ -6,6 +6,13 @@
 # screenshot. A step that fails is recorded with the exact error text; nothing
 # is retried more than twice and nothing is papered over.
 #
+# The app's screen is three rows (label, state, button):
+#   الوصول للتطبيقات  مطفي/شاعل   فعّل     accessibility
+#   تصوير الشاشة      مطفي/شاعل   سمح      MediaProjection
+#   الماوس            مخبي/كيبان  بين      floating cursor
+# plus a task field, هضر (voice), دير المهمة (run) and وقف (stop).
+# Buttons are tapped by their own label, never by the row's label.
+#
 # Produces artifacts/: shots/*.png, logs/*.log, mouse.mp4, SUMMARY.txt
 set -uo pipefail
 export LC_ALL=C.UTF-8
@@ -24,6 +31,7 @@ say()  { echo "$*" | tee -a "$SUMMARY"; }
 res()  { printf '%-4s | %-34s | %s\n' "$1" "$2" "$3" | tee -a "$SUMMARY"; }
 lc()   { adb logcat -d -v threadtime > "$LOGS/$1.log" 2>/dev/null; say "logcat   : logs/$1.log ($(wc -l < "$LOGS/$1.log") lines)"; }
 lcc()  { adb logcat -c >/dev/null 2>&1 || true; }
+alive() { say "pid      : $(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)"; }
 shot() {
   adb exec-out screencap -p > "$SHOTS/$1.png" 2>/dev/null
   local n=0; [ -f "$SHOTS/$1.png" ] && n=$(stat -c%s "$SHOTS/$1.png")
@@ -35,11 +43,14 @@ uix() {
   say "ui dump  : logs/$1.xml"
   python3 .github/scripts/uitap.py texts "$LOGS/$1.xml" 2>/dev/null | tee -a "$SUMMARY"
 }
+dui() {  # dump without printing every node
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+}
 tap() {  # tap <regex> <label>
   local i c
   for i in 1 2 3 4 5; do
-    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-    adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+    dui
     c=$(python3 .github/scripts/uitap.py tap /tmp/ui.xml "$1" 2>/dev/null)
     if [ -n "${c:-}" ]; then
       set -- $c
@@ -52,49 +63,77 @@ tap() {  # tap <regex> <label>
   say "tap      : NOT FOUND ($2; pattern $1)"
   return 1
 }
-field() {  # tap the text field
+wait_ui() {  # wait_ui <regex> <label> <seconds>
+  local pat="$1" label="$2" tmo="${3:-60}" i=0
+  while [ "$i" -lt "$tmo" ]; do
+    dui
+    if python3 .github/scripts/uitap.py tap /tmp/ui.xml "$pat" >/dev/null 2>&1; then
+      say "ready    : $label (after ${i}s)"
+      return 0
+    fi
+    sleep 2
+    i=$((i + 2))
+  done
+  say "ready    : TIMEOUT after ${tmo}s waiting for $label ($pat)"
+  return 1
+}
+field() {  # the task text field is the topmost EditText (the provider fields sit at the bottom)
   local i c
   for i in 1 2 3; do
-    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-    adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+    dui
     c=$(python3 .github/scripts/uitap.py cls /tmp/ui.xml 'EditText' 2>/dev/null)
     if [ -n "${c:-}" ]; then
       set -- $c
       adb shell input tap "$1" "$2"
-      say "tap      : text field at $1,$2"
+      say "tap      : task field at $1,$2"
       return 0
     fi
     sleep 1
   done
-  say "tap      : text field NOT FOUND"
+  say "tap      : task field NOT FOUND"
   return 1
 }
 clearfield() {
   adb shell input keyevent KEYCODE_MOVE_END >/dev/null 2>&1
   local i
-  for i in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL >/dev/null 2>&1; done
+  for i in $(seq 1 40); do adb shell input keyevent KEYCODE_DEL >/dev/null 2>&1; done
 }
-type_cmd() {  # type_cmd "<text with spaces>" -> field, text, send
+run_cmd() {  # run_cmd "<text>" -> focus field, type, dismiss the keyboard, tap دير المهمة
   field || return 1
   clearfield
   adb shell input text "$(printf '%s' "$1" | sed 's/ /%s/g')"
   say "typed    : $1"
   sleep 1
-  tap 'أرسل|صيفط|إرسال|Send' 'send button' || adb shell input keyevent KEYCODE_ENTER
-  sleep 3
+  adb shell input keyevent 111 >/dev/null 2>&1   # ESCAPE: hide the keyboard without navigating back
+  sleep 1
+  tap '^دير المهمة$' 'run button'
 }
 foreground() {
   adb shell dumpsys activity activities 2>/dev/null \
     | grep -m2 -E 'mResumedActivity|topResumedActivity' | sed 's/^ */    /' | tee -a "$SUMMARY"
 }
-net_lines() {  # show the app's own lines about a topic
-  grep -a -E "$1" "$LOGS/$2.log" 2>/dev/null | tail -"${3:-15}" | sed 's/^ */    /' | tee -a "$SUMMARY"
+APPRE='com\.walid\.agent|weddive|AgentAccessibilityService|CaptureService|MouseController'
+app_lines() {  # app_lines <regex> <logname> [n]
+  grep -a -E "$1" "$LOGS/$2.log" 2>/dev/null | grep -aE "$APPRE" | tail -"${3:-15}" | sed 's/^ */    /' | tee -a "$SUMMARY"
+}
+rows() {  # what the three setup rows say right now
+  dui
+  python3 - .github/scripts/uitap.py /tmp/ui.xml <<'PY' | tee -a "$SUMMARY"
+import subprocess, sys
+rows = [('الوصول للتطبيقات', ('مطفي', 'شاعل', 'مفعّل')),
+        ('تصوير الشاشة', ('مطفي', 'شاعل')),
+        ('الماوس', ('مخبي', 'كيبان'))]
+out = subprocess.run([sys.executable, sys.argv[1], 'texts', sys.argv[2]], capture_output=True, text=True).stdout
+for label, states in rows:
+    seen = [s for s in states if repr(s) in out]
+    print(f'    row {label!r}: {" / ".join(seen) if seen else "state not on screen"}')
+PY
 }
 
 say "== weddive emulator probe =="
 say "when     : $(date -u +%FT%TZ)"
 say "device   : $(adb shell getprop ro.product.model 2>/dev/null | tr -d '\r') | API $(adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r') | $(adb shell wm size 2>/dev/null | tr -d '\r')"
-say "packages : $(adb shell pm list packages 2>/dev/null | grep -iE 'instagram|chrome|youtube|settings|launcher' | tr -d '\r' | tr '\n' ' ')"
+say "packages : $(adb shell pm list packages 2>/dev/null | grep -iE 'instagram|chrome|youtube|launcher' | tr -d '\r' | tr '\n' ' ')"
 
 # ---------------------------------------------------------------- a. install
 lcc
@@ -110,12 +149,15 @@ fi
 say "version  : $(adb shell dumpsys package "$PKG" 2>/dev/null | grep -m2 -E 'versionCode|versionName' | tr -d '\r' | tr '\n' ' ')"
 adb shell am start -W -n "$ACT" > "$LOGS/a_start.txt" 2>&1
 say "launch   : $(tr -d '\r' < "$LOGS/a_start.txt" | grep -E 'Status|TotalTime' | tr '\n' ' ')"
-sleep 5
+wait_ui '^دير المهمة$' 'app home screen' 120
+sleep 2
 shot a1_app_home
 uix a1_ui
+rows
+alive
 lc a_logcat
 say "app lines:"
-net_lines 'weddive|com\.walid\.agent|AndroidRuntime|FATAL' a_logcat 20
+app_lines 'AndroidRuntime|FATAL|weddive' a_logcat 10
 if adb shell dumpsys activity activities 2>/dev/null | grep -aq 'com.walid.agent'; then
   res PASS "a. app on screen" "com.walid.agent appears in activity dumps"
   LAUNCHED=1
@@ -128,9 +170,10 @@ fi
 lcc
 say ""
 say "== b. accessibility service from adb =="
+say "before   : enabled_accessibility_services = $(adb shell settings get secure enabled_accessibility_services 2>/dev/null | tr -d '\r')"
 adb shell settings put secure enabled_accessibility_services "$SVC"
 adb shell settings put secure accessibility_enabled 1
-sleep 4
+sleep 6
 say "setting  : enabled_accessibility_services = $(adb shell settings get secure enabled_accessibility_services 2>/dev/null | tr -d '\r')"
 say "setting  : accessibility_enabled = $(adb shell settings get secure accessibility_enabled 2>/dev/null | tr -d '\r')"
 adb shell dumpsys accessibility > "$LOGS/b_dumpsys_accessibility.txt" 2>&1
@@ -144,13 +187,29 @@ else
   res FAIL "b. service bound" "package absent from dumpsys accessibility"
 fi
 # relaunch so the app's own screen reflects the new state
-adb shell am force-stop "$PKG"; sleep 1
-adb shell am start -W -n "$ACT" >/dev/null 2>&1; sleep 5
+adb shell am force-stop "$PKG"; sleep 2
+adb shell am start -W -n "$ACT" >/dev/null 2>&1
+wait_ui '^دير المهمة$' 'app after enabling accessibility' 90
+sleep 4
 shot b2_after_enable
 uix b2_ui
+rows
+alive
 lc b_logcat
 say "app lines:"
-net_lines 'AgentAccessibilityService|accessib|الوصول' b_logcat 15
+app_lines 'Accessibility|accessib|الوصول' b_logcat 10
+if python3 .github/scripts/uitap.py tap "$LOGS/b2_ui.xml" '^شاعل$|^مفعّل$' >/dev/null 2>&1; then
+  res PASS "b. app reports it" "the app's own row shows the service as on"
+else
+  res FAIL "b. app reports it" "system has the service bound, the app's row still reads مطفي"
+  say "opening the system's own accessibility page for comparison"
+  tap '^فعّل$' 'accessibility row button' || true
+  sleep 4
+  shot b3_system_accessibility_page
+  uix b3_system_ui
+  adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1
+  sleep 2
+fi
 
 # ------------------------------------------------------- c. overlay + cursor
 lcc
@@ -159,96 +218,108 @@ say "== c. overlay permission and floating cursor =="
 adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
 say "appops   : $(adb shell appops get "$PKG" SYSTEM_ALERT_WINDOW 2>/dev/null | tr -d '\r')"
 adb shell dumpsys window windows > "$LOGS/c_windows_before.txt" 2>&1
-type_cmd "beyyen lmouse"
-sleep 3
+tap '^بين$' 'mouse: show' || true
+sleep 4
 adb shell dumpsys window windows > "$LOGS/c_windows_after.txt" 2>&1
 say "overlay  : windows mentioning $PKG before=$(grep -ac "$PKG" "$LOGS/c_windows_before.txt") after=$(grep -ac "$PKG" "$LOGS/c_windows_after.txt")"
-grep -a "$PKG" "$LOGS/c_windows_after.txt" | head -8 | sed 's/^ */    /' | tee -a "$SUMMARY"
-shot c1_after_mouse_command
+say "overlay  : windows of type APPLICATION_OVERLAY:"
+grep -a -i -B2 -A2 'APPLICATION_OVERLAY' "$LOGS/c_windows_after.txt" | head -12 | sed 's/^ */    /' | tee -a "$SUMMARY"
+shot c1_after_show_mouse
 uix c1_ui
+rows
+alive
 lc c_logcat
 say "app lines:"
-net_lines 'Mouse|mouse|overlay|الماوس' c_logcat 15
+app_lines 'Mouse|mouse|overlay|الماوس' c_logcat 12
 
 # ------------------------------------------------------- d. MediaProjection
 lcc
 say ""
 say "== d. screen capture (MediaProjection consent) =="
-uix d1_before_capture
-if tap 'تصوير|Capture|capture' 'capture button'; then
-  res INFO "d. capture button" "tapped"
-else
-  res FAIL "d. capture button" "no on-screen node matched تصوير/capture"
-fi
+tap '^سمح$' 'capture: allow' || true
 sleep 4
 uix d2_consent
 shot d2_consent
-tap 'Entire screen|الشاشة بأكملها' 'consent: Entire screen' || true
-tap 'Start now|ابدأ الآن|ابدأ|Start|السماح|Allow' 'consent: Start now' || true
-sleep 5
-uix d3_after_consent
-shot d3_after_consent
-lc d_logcat
-say "capture stages in logcat:"
-net_lines 'مرحلة|CaptureService|VirtualDisplay|MediaProjection|SecurityException' d_logcat 25
-if grep -aq 'مرحلة 4' "$LOGS/d_logcat.log"; then
-  res PASS "d. VirtualDisplay" "logcat reached stage 4"
-elif grep -aq 'مرحلة 3' "$LOGS/d_logcat.log"; then
-  res INFO "d. VirtualDisplay" "logcat reached stage 3 (CaptureService started), not stage 4"
+alive
+if wait_ui 'Start now|ابدأ الآن|ابدأ|Allow|السماح' 'MediaProjection consent dialog' 30; then
+  tap 'Entire screen|الشاشة بأكملها|Single app|تطبيق واحد' 'consent: whole screen' || true
+  tap 'Start now|ابدأ الآن|ابدأ|Allow|السماح' 'consent: start' || true
+  sleep 6
+  uix d3_after_consent
+  shot d3_after_consent
+  rows
+  alive
+  lc d_logcat
+  say "capture stages in logcat:"
+  app_lines 'مرحلة|CaptureService|VirtualDisplay|MediaProjection|SecurityException' d_logcat 25
+  if grep -aq 'مرحلة 4' "$LOGS/d_logcat.log"; then
+    res PASS "d. VirtualDisplay" "logcat reached stage 4 (MediaProjection + VirtualDisplay)"
+  elif grep -aq 'مرحلة 3' "$LOGS/d_logcat.log"; then
+    res INFO "d. VirtualDisplay" "logcat reached stage 3 (CaptureService started), not stage 4"
+  else
+    res FAIL "d. VirtualDisplay" "no capture stage line in logcat"
+  fi
 else
-  res FAIL "d. VirtualDisplay" "no capture stage line in logcat"
+  res FAIL "d. consent dialog" "no MediaProjection consent dialog appeared after tapping سمح"
+  lc d_logcat
+  app_lines 'مرحلة|CaptureService|MediaProjection|SecurityException' d_logcat 15
 fi
 
 # --------------------------------------------------- e. instant command lane
 lcc
 say ""
 say "== e. instant command, no model =="
-type_cmd "hel instagram"
+run_cmd "hel instagram"
+sleep 5
 shot e1_hel_instagram
 uix e1_ui
+alive
 lc e1_logcat
 say "foreground after 'hel instagram':"
 foreground
 say "app lines:"
-net_lines 'بلا موديل|تدارت مباشرة|instant|OpenApp|resolve|قدرت|لقيت|خطأ' e1_logcat 20
+app_lines 'بلا موديل|تدارت مباشرة|OpenApp|instant|خطأ|ما لقيت|مثبت|not installed' e1_logcat 15
 
 lcc
-type_cmd "sir l settings"
-sleep 2
+run_cmd "sir l settings"
+sleep 5
 shot e2_sir_l_settings
 uix e2_ui
+alive
 lc e2_logcat
 say "foreground after 'sir l settings':"
 foreground
 say "app lines:"
-net_lines 'بلا موديل|تدارت مباشرة|instant|OpenApp|Settings|settings' e2_logcat 20
+app_lines 'بلا موديل|تدارت مباشرة|OpenApp|Settings|settings' e2_logcat 15
 if adb shell dumpsys activity activities 2>/dev/null | grep -aq 'com.android.settings'; then
   res PASS "e. sir l settings" "com.android.settings is in the activity dumps"
 else
   res FAIL "e. sir l settings" "settings not in the activity dumps"
 fi
+adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1
 
 # ------------------------------------------------------------ f. recording
 lcc
 say ""
 say "== f. screen recording of the mouse =="
-adb shell screenrecord --time-limit 20 /sdcard/mouse.mp4 > "$LOGS/f_screenrecord.txt" 2>&1 &
+adb shell screenrecord --time-limit 22 /sdcard/mouse.mp4 > "$LOGS/f_screenrecord.txt" 2>&1 &
 REC=$!
 sleep 4
-type_cmd "beyyen lmouse"
-sleep 2
-adb shell input swipe 540 1500 760 1100 700
-say "gesture  : swipe 540,1500 -> 760,1100 (trackpad drag)"
-sleep 2
+tap '^بين$' 'mouse: show (recording)' || true
+sleep 3
+adb shell input swipe 540 1500 780 1100 800
+say "gesture  : swipe 540,1500 -> 780,1100 (trackpad drag)"
+sleep 3
 shot f1_mouse_moved
 adb shell input tap 620 1300
 say "gesture  : tap 620,1300 (click)"
-sleep 2
+sleep 3
 shot f2_after_click
 wait "$REC" 2>/dev/null || true
 adb pull /sdcard/mouse.mp4 "$OUT/mouse.mp4" >/dev/null 2>&1
 say "recording: mouse.mp4 ($(stat -c%s "$OUT/mouse.mp4" 2>/dev/null || echo 0) bytes)"
 lc f_logcat
+alive
 
 # ------------------------------------------------------------- redact + wrap
 say ""
