@@ -334,10 +334,32 @@ say "recording: mouse.mp4 ($(stat -c%s "$OUT/mouse.mp4" 2>/dev/null || echo 0) b
 lc f_logcat
 alive
 
+# --------------------------------- g. task keeps running off screen (0.1.5)
+lcc
+say ""
+say "== g. a task with the app off screen =="
+run_cmd "sir l settings w klicki 3la affichage"
+sleep 3
+adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1
+say "home     : HOME pressed, the app is off screen"
+sleep 12
+foreground
+adb shell dumpsys notification --noredact > "$LOGS/g_notifications.txt" 2>&1
+say "notification mentioning the app:"
+grep -a -B2 -A4 "$PKG" "$LOGS/g_notifications.txt" | head -14 | sed 's/^ */    /' | tee -a "$SUMMARY"
+shot g1_home_after_task
+lc g_logcat
+say "loop lines while off screen:"
+app_lines 'loop|step|execute|provider|tree|capture|خدمة' g_logcat 20
+
 # ------------------------------------------------------------- redact + wrap
 say ""
 say "== redaction =="
 python3 .github/scripts/redact.py "$OUT" | tee -a "$SUMMARY"
+
+say ""
+say "== per-step timing lines =="
+grep -a -hE 'capture=|tree=|provider=|execute=|path=' "$LOGS"/*.log 2>/dev/null | tail -25 | sed 's/^ */    /' | tee -a "$SUMMARY"
 
 say ""
 say "== what this emulator cannot prove =="
