@@ -113,7 +113,7 @@ foreground() {
   adb shell dumpsys activity activities 2>/dev/null \
     | grep -m2 -E 'mResumedActivity|topResumedActivity' | sed 's/^ */    /' | tee -a "$SUMMARY"
 }
-APPRE='com\.walid\.agent|weddive|AgentAccessibilityService|CaptureService|MouseController'
+APPRE='com\.walid\.agent|[Ww]eddive|AgentAccessibilityService|CaptureService|MouseController'
 app_lines() {  # app_lines <regex> <logname> [n]
   grep -a -E "$1" "$LOGS/$2.log" 2>/dev/null | grep -aE "$APPRE" | tail -"${3:-15}" | sed 's/^ */    /' | tee -a "$SUMMARY"
 }
@@ -121,7 +121,7 @@ rows() {  # what the three setup rows say right now
   dui
   python3 - .github/scripts/uitap.py /tmp/ui.xml <<'PY' | tee -a "$SUMMARY"
 import subprocess, sys
-rows = [('الوصول للتطبيقات', ('مطفي', 'شاعل', 'مفعّل')),
+rows = [('الوصول للتطبيقات', ('مطفي', 'شاعل', 'مفعّل', 'خدام')),
         ('تصوير الشاشة', ('مطفي', 'شاعل')),
         ('الماوس', ('مخبي', 'كيبان'))]
 out = subprocess.run([sys.executable, sys.argv[1], 'texts', sys.argv[2]], capture_output=True, text=True).stdout
@@ -202,7 +202,9 @@ alive
 lc b_logcat
 say "app lines:"
 app_lines 'Accessibility|accessib|الوصول' b_logcat 10
-if python3 .github/scripts/uitap.py tap "$LOGS/b2_ui.xml" '^شاعل$|^مفعّل$' >/dev/null 2>&1; then
+say "access state lines (adb logcat -s Weddive):"
+grep -a 'access state' "$LOGS/b_logcat.log" | tail -5 | sed 's/^ */    /' | tee -a "$SUMMARY"
+if python3 .github/scripts/uitap.py tap "$LOGS/b2_ui.xml" '^شاعل$|^مفعّل$|^خدام$' >/dev/null 2>&1; then
   res PASS "b. app reports it" "the app's own row shows the service as on"
 else
   res FAIL "b. app reports it" "system has the service bound, the app's row still reads مطفي"
