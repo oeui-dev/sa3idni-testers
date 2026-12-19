@@ -56,6 +56,32 @@ def main():
                     print(f'{x} {y} {v}')
                     return 0
         return 1
+    if mode == 'rowbtn':
+        # the setup rows are: label on the left, button on the right. Find the
+        # label, then the nearest tappable thing to its right on the same band.
+        target = None
+        for n, x, y in nodes(path):
+            for v in labels(n):
+                if pattern.search(v):
+                    target = (x, y)
+                    break
+            if target:
+                break
+        if not target:
+            return 1
+        lx, ly = target
+        best = None
+        for n, x, y in nodes(path):
+            if x <= lx or abs(y - ly) > 70:
+                continue
+            if not labels(n):
+                continue
+            if best is None or x < best[0]:
+                best = (x, y, next(iter(labels(n))))
+        if not best:
+            return 1
+        print(f'{best[0]} {best[1]} {best[2]}')
+        return 0
     if mode == 'cls':
         for n, x, y in nodes(path):
             cls = n.get('class', '')

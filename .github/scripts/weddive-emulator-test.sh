@@ -78,6 +78,19 @@ wait_ui() {  # wait_ui <regex> <label> <seconds>
   say "ready    : TIMEOUT after ${tmo}s waiting for $label ($pat)"
   return 1
 }
+rowbtn() {  # rowbtn <label regex> <label text> : tap the button on that row
+  local c
+  dui
+  c=$(python3 .github/scripts/uitap.py rowbtn /tmp/ui.xml "$1" 2>/dev/null)
+  if [ -n "${c:-}" ]; then
+    set -- $c
+    adb shell input tap "$1" "$2"
+    say "tap      : row button '$3' at $1,$2"
+    return 0
+  fi
+  say "tap      : row button NOT FOUND for $2"
+  return 1
+}
 field() {  # the task text field is the topmost EditText (the provider fields sit at the bottom)
   local i c
   for i in 1 2 3; do
@@ -94,7 +107,20 @@ field() {  # the task text field is the topmost EditText (the provider fields si
   say "tap      : task field NOT FOUND"
   return 1
 }
-clearfield() {
+clearrowbtn() {  # rowbtn <label regex> <label text> : tap the button on that row
+  local c
+  dui
+  c=$(python3 .github/scripts/uitap.py rowbtn /tmp/ui.xml "$1" 2>/dev/null)
+  if [ -n "${c:-}" ]; then
+    set -- $c
+    adb shell input tap "$1" "$2"
+    say "tap      : row button '$3' at $1,$2"
+    return 0
+  fi
+  say "tap      : row button NOT FOUND for $2"
+  return 1
+}
+field() {
   adb shell input keyevent KEYCODE_MOVE_END >/dev/null 2>&1
   local i
   for i in $(seq 1 40); do adb shell input keyevent KEYCODE_DEL >/dev/null 2>&1; done
@@ -353,6 +379,56 @@ alive
 lc e_logcat
 say "app lines:"
 app_lines 'capture hop|path=|Weddive' e_logcat 25
+
+# ------------------- f. always-on listening + accessibility from the service
+lcc
+say ""
+say "== f. always-on listening (0.1.7) =="
+uix f1_rows
+shot f1_rows
+say "new rows on screen:"
+python3 .github/scripts/uitap.py texts "$LOGS/f1_rows.xml" 2>/dev/null | grep -E "كيسمع|الباكغراوند|MIUI|ميوي" | sed 's/^ */    /' | tee -a "$SUMMARY"
+rowbtn '^ديما كيسمع$' 'always listening' || true
+sleep 5
+say "listen lines after toggling:"
+grep -a 'listen state' "$LOGS/f_logcat.log" 2>/dev/null | tail -5 | sed 's/^ */    /' | tee -a "$SUMMARY"
+adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1
+say "home     : HOME pressed"
+sleep 15
+lc f2_after_home
+say "listen lines while the app is off screen:"
+grep -a 'listen state' "$LOGS/f2_after_home.log" 2>/dev/null | tail -8 | sed 's/^ */    /' | tee -a "$SUMMARY"
+adb shell dumpsys notification --noredact > "$LOGS/f_notifications.txt" 2>&1
+say "notification:"
+grep -a "pkg=$PKG" "$LOGS/f_notifications.txt" | head -2 | sed 's/^ */    /' | tee -a "$SUMMARY"
+shot f2_after_home
+if grep -aq 'ALWAYS_ON_STARTED' "$LOGS/f_logcat.log" "$LOGS/f2_after_home.log" 2>/dev/null; then
+  res PASS "f. always-on started" "listen state=ALWAYS_ON_STARTED in logcat"
+else
+  res FAIL "f. always-on started" "no ALWAYS_ON_STARTED line"
+fi
+if grep -aq 'listen state=RESTARTED' "$LOGS/f2_after_home.log" 2>/dev/null; then
+  res PASS "f. listen restarted" "listen state=RESTARTED while off screen"
+else
+  res FAIL "f. listen restarted" "no RESTARTED line after HOME"
+fi
+
+say ""
+say "== g. accessibility from the service (0.1.7) =="
+lcc
+adb shell am start -W -n "$ACT" >/dev/null 2>&1
+wait_ui '^دير المهمة$' 'app again' 60
+run_cmd "sir l settings w klicki 3la affichage"
+sleep 4
+adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1
+say "home     : HOME pressed with a task running"
+sleep 20
+lc g_logcat
+say "access source lines:"
+grep -a 'access instance=true source=service' "$LOGS/g_logcat.log" | tail -4 | sed 's/^ */    /' | tee -a "$SUMMARY"
+say "loop lines after the UI was gone:"
+app_lines 'loop|step|path=|execute|tree=|click|tap' g_logcat 20
+shot g1_home_with_task
 
 # ------------------------------------------------------------- redact + wrap
 say ""
