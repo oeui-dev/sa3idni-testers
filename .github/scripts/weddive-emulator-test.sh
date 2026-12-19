@@ -205,18 +205,59 @@ send_cmd() {  # send_cmd "<text>"
   sleep 7
 }
 
-# ------------------------------------------- s1. the one-column screen (0.2.0)
+# ------------------------------------------------ p1. provider row, locked
 say ""
-say "== s1. the screen =="
-uix s1_screen
-shot s1_screen
-say "screen nodes:"
-python3 .github/scripts/uitap.py texts "$LOGS/s1_screen.xml" 2>/dev/null | head -24 | sed 's/^ */    /' | tee -a "$SUMMARY"
+say "== p1. provider row =="
+uix p1_locked
+shot p1_locked
+say "provider lines (locked):"
+python3 .github/scripts/uitap.py texts "$LOGS/p1_locked.xml" 2>/dev/null | grep -E "المزود|تعديل|سالا|http" | sed 's/^ */    /' | tee -a "$SUMMARY"
+if python3 .github/scripts/uitap.py tap "$LOGS/p1_locked.xml" '^تعديل$' >/dev/null 2>&1; then
+  res PASS "p1. locked with تعديل" "the provider row offers تعديل"
+else
+  res FAIL "p1. locked with تعديل" "no تعديل on the provider row"
+fi
 
-# ------------------------------------------- s2. always-on on, with the chain
+# ------------------------------------------------------ p2. tap تعديل, armed
+say ""
+say "== p2. تعديل =="
+if tap '^تعديل$' 'edit provider'; then
+  sleep 3
+  uix p2_armed
+  shot p2_armed
+  say "provider lines (after تعديل):"
+  python3 .github/scripts/uitap.py texts "$LOGS/p2_armed.xml" 2>/dev/null | grep -E "المزود|تعديل|سالا|http" | sed 's/^ */    /' | tee -a "$SUMMARY"
+  if python3 .github/scripts/uitap.py tap "$LOGS/p2_armed.xml" '^سالا$' >/dev/null 2>&1; then
+    res PASS "p2. armed" "the action became سالا"
+  else
+    res FAIL "p2. armed" "no سالا after tapping تعديل"
+  fi
+else
+  res FAIL "p2. armed" "تعديل not found to tap"
+fi
+
+# --------------------------------------------- p3. leave and reopen, locked
+say ""
+say "== p3. leave and reopen =="
+adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1
+sleep 3
+adb shell am start -W -n "$ACT" >/dev/null 2>&1
+wait_ui 'هضر|كيسمع|المزود' 'app again' 90
+sleep 4
+uix p3_relocked
+shot p3_relocked
+say "provider lines (after reopening):"
+python3 .github/scripts/uitap.py texts "$LOGS/p3_relocked.xml" 2>/dev/null | grep -E "المزود|تعديل|سالا|http" | sed 's/^ */    /' | tee -a "$SUMMARY"
+if python3 .github/scripts/uitap.py tap "$LOGS/p3_relocked.xml" '^تعديل$' >/dev/null 2>&1; then
+  res PASS "p3. locked again" "back to تعديل after reopening"
+else
+  res FAIL "p3. locked again" "تعديل not back after reopening"
+fi
+
+# ------------------------------------------------ s2. always-on still starts
 lcc
 say ""
-say "== s2. always listening on =="
+say "== s2. always listening =="
 rowbtn 'كيسمع' 'always listening' || tap '^شعل$' 'the شعل button' || true
 sleep 6
 lc s2_after_toggle
@@ -224,47 +265,11 @@ say "always_on chain:"
 grep -a 'always_on' "$LOGS/s2_after_toggle.log" | sed 's/^ */    /' | tee -a "$SUMMARY"
 grep -a 'listen state' "$LOGS/s2_after_toggle.log" | tail -3 | sed 's/^ */    /' | tee -a "$SUMMARY"
 shot s2_after_toggle
-
-# ------------------------------------------------ s3. an instant command lane
-lcc
-say ""
-say "== s3. sir l settings =="
-send_cmd "sir l settings"
-sleep 5
-uix s3_instant
-shot s3_instant
-lc s3_logcat
-say "lane lines:"
-grep -a -E 'step [0-9]+ path=|act .*ok=|next listen after act|path=instant|provider=' "$LOGS/s3_logcat.log" | sed 's/^ */    /' | tee -a "$SUMMARY"
-say "foreground:"
-foreground
-
-# ---------------------------------------------------- s4. a tree-lane task
-lcc
-say ""
-say "== s4. a task that needs the tree =="
-send_cmd "click settings"
-sleep 12
-uix s4_tree
-shot s4_tree
-lc s4_logcat
-say "lane lines:"
-grep -a -E 'step [0-9]+ path=|capture=|tree=|provider=|execute=|act .*ok=|next listen after act|no api key|provider' "$LOGS/s4_logcat.log" | tail -20 | sed 's/^ */    /' | tee -a "$SUMMARY"
-say "foreground:"
-foreground
-
-# --------------------------------------- s5. the ear again, nothing on screen
-lcc
-say ""
-say "== s5. the ear after the action =="
-sleep 8
-lc s5_after
-say "listen lines after the actions:"
-grep -a 'listen state' "$LOGS/s5_after.log" | tail -6 | sed 's/^ */    /' | tee -a "$SUMMARY"
-uix s5_screen
-shot s5_screen
-say "task wording on screen (the field should be empty):"
-python3 .github/scripts/uitap.py texts "$LOGS/s5_screen.xml" 2>/dev/null | grep -E "EditText|سير|click|settings" | sed 's/^ */    /' | tee -a "$SUMMARY"
+if grep -aq 'listen state=ALWAYS_ON_STARTED' "$LOGS/s2_after_toggle.log"; then
+  res PASS "s2. always-on" "listen state=ALWAYS_ON_STARTED"
+else
+  res FAIL "s2. always-on" "no ALWAYS_ON_STARTED line"
+fi
 
 # ------------------------------------------------------------- redact + wrap
 say ""
