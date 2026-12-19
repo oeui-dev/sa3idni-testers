@@ -150,7 +150,7 @@ fi
 say "version  : $(adb shell dumpsys package "$PKG" 2>/dev/null | grep -m2 -E 'versionCode|versionName' | tr -d '\r' | tr '\n' ' ')"
 adb shell am start -W -n "$ACT" > "$LOGS/a_start.txt" 2>&1
 say "launch   : $(tr -d '\r' < "$LOGS/a_start.txt" | grep -E 'Status|TotalTime' | tr '\n' ' ')"
-wait_ui '^دير المهمة$' 'app home screen' 120
+wait_ui '^دير المهمة$' 'app home screen' 180
 sleep 2
 shot a1_app_home
 uix a1_ui
@@ -209,12 +209,15 @@ if python3 .github/scripts/uitap.py tap "$LOGS/b2_ui.xml" '^شاعل$|^مفعّ�
 else
   res FAIL "b. app reports it" "system has the service bound, the app's row still reads مطفي"
   say "opening the system's own accessibility page for comparison"
-  tap '^فعّل$' 'accessibility row button' || true
-  sleep 4
-  shot b3_system_accessibility_page
-  uix b3_system_ui
-  adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1
-  sleep 2
+  if tap '^فعّل$' 'accessibility row button'; then
+    sleep 4
+    shot b3_system_accessibility_page
+    uix b3_system_ui
+    adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1
+    sleep 2
+  else
+    say "row button not found: not opening Settings (a stray BACK would leave the app)"
+  fi
 fi
 
 # ------------------------------------------------------- c. overlay + cursor
