@@ -274,55 +274,52 @@ else
   fi
 fi
 
-# ------------------- f. always-on listening + accessibility from the service
+# ------------------- f. always-on listening chain
 lcc
 say ""
-say "== f. always-on listening (0.1.7) =="
+say "== f. always-on chain =="
 uix f1_rows
 shot f1_rows
-say "new rows on screen:"
-python3 .github/scripts/uitap.py texts "$LOGS/f1_rows.xml" 2>/dev/null | grep -E "كيسمع|الباكغراوند|MIUI|ميوي" | sed 's/^ */    /' | tee -a "$SUMMARY"
 rowbtn '^ديما كيسمع$' 'always listening' || true
-sleep 5
-say "listen lines after toggling:"
-grep -a 'listen state' "$LOGS/f_logcat.log" 2>/dev/null | tail -5 | sed 's/^ */    /' | tee -a "$SUMMARY"
+sleep 6
+lc f_after_tap
+say "always_on chain (logcat, in order):"
+grep -a 'always_on' "$LOGS/f_after_tap.log" | sed 's/^ */    /' | tee -a "$SUMMARY"
+say "listen lines after the tap:"
+grep -a 'listen state' "$LOGS/f_after_tap.log" | tail -6 | sed 's/^ */    /' | tee -a "$SUMMARY"
+uix f2_rows_after_tap
+shot f2_rows_after_tap
+say "row state after the tap:"
+python3 - "$LOGS/f2_rows_after_tap.xml" <<'PYEOF' | tee -a "$SUMMARY"
+import subprocess, sys
+out = subprocess.run([sys.executable, '.github/scripts/uitap.py', 'texts', sys.argv[1]],
+                     capture_output=True, text=True).stdout.splitlines()
+for i, line in enumerate(out):
+    if 'ديما كيسمع' in line:
+        for n in out[i:i + 3]:
+            print('    ' + n.strip())
+        break
+PYEOF
 adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1
 say "home     : HOME pressed"
-sleep 15
-lc f2_after_home
-say "listen lines while the app is off screen:"
-grep -a 'listen state' "$LOGS/f2_after_home.log" 2>/dev/null | tail -8 | sed 's/^ */    /' | tee -a "$SUMMARY"
+sleep 20
+lc f3_after_home
+say "listen lines while off screen:"
+grep -a 'listen state' "$LOGS/f3_after_home.log" | tail -8 | sed 's/^ */    /' | tee -a "$SUMMARY"
 adb shell dumpsys notification --noredact > "$LOGS/f_notifications.txt" 2>&1
 say "notification:"
-grep -a "pkg=$PKG" "$LOGS/f_notifications.txt" | head -2 | sed 's/^ */    /' | tee -a "$SUMMARY"
-shot f2_after_home
-if grep -aq 'ALWAYS_ON_STARTED' "$LOGS/f_logcat.log" "$LOGS/f2_after_home.log" 2>/dev/null; then
-  res PASS "f. always-on started" "listen state=ALWAYS_ON_STARTED in logcat"
+grep -a "pkg=$PKG" "$LOGS/f_notifications.txt" | head -1 | sed 's/^ */    /' | tee -a "$SUMMARY"
+shot f4_after_home
+if grep -aq 'listen state=ALWAYS_ON_STARTED' "$LOGS/f_after_tap.log" "$LOGS/f3_after_home.log" 2>/dev/null; then
+  res PASS "f. always-on started" "listen state=ALWAYS_ON_STARTED seen"
 else
   res FAIL "f. always-on started" "no ALWAYS_ON_STARTED line"
 fi
-if grep -aq 'listen state=RESTARTED' "$LOGS/f2_after_home.log" 2>/dev/null; then
-  res PASS "f. listen restarted" "listen state=RESTARTED while off screen"
+if grep -aq 'listen state=RESTARTED' "$LOGS/f3_after_home.log" 2>/dev/null; then
+  res PASS "f. listen restarted" "listen state=RESTARTED after HOME"
 else
   res FAIL "f. listen restarted" "no RESTARTED line after HOME"
 fi
-
-say ""
-say "== g. accessibility from the service (0.1.7) =="
-lcc
-adb shell am start -W -n "$ACT" >/dev/null 2>&1
-wait_ui '^هضر$|^دير المهمة$' 'app again' 60
-run_cmd "sir l settings w klicki 3la affichage"
-sleep 4
-adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1
-say "home     : HOME pressed with a task running"
-sleep 20
-lc g_logcat
-say "access source lines:"
-grep -a 'access instance=true source=service' "$LOGS/g_logcat.log" | tail -4 | sed 's/^ */    /' | tee -a "$SUMMARY"
-say "loop lines after the UI was gone:"
-app_lines 'loop|step|path=|execute|tree=|click|tap' g_logcat 20
-shot g1_home_with_task
 
 # ------------------------------------------------------------- redact + wrap
 say ""
