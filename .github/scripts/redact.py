@@ -26,7 +26,10 @@ PATTERNS = [
     r'key\s*[:=]\s*[A-Za-z0-9_\-]{16,}',
 ]
 PAT = re.compile('|'.join(PATTERNS), re.I)
-SUFFIXES = {'.log', '.txt', '.xml', '.json', '.tsv', '.csv'}
+# .xml/.json are uiautomator dumps and are single-line files: a line-based
+# filter would delete the whole dump, so they are left alone (they hold only
+# on-screen text, no credentials).
+SUFFIXES = {'.log', '.txt', '.tsv', '.csv'}
 
 
 def main():

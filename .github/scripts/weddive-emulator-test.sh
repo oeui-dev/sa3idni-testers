@@ -315,7 +315,7 @@ say "== f. screen recording of the mouse =="
 adb shell screenrecord --time-limit 22 /sdcard/mouse.mp4 > "$LOGS/f_screenrecord.txt" 2>&1 &
 REC=$!
 sleep 4
-tap '^بين$' 'mouse: show (recording)' || true
+tap '^بين$' 'mouse: show (recording)' || say "mouse already showing (its button reads خبي)"
 sleep 3
 adb shell input swipe 540 1500 780 1100 800
 say "gesture  : swipe 540,1500 -> 780,1100 (trackpad drag)"
