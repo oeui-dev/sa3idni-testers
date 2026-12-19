@@ -39,6 +39,7 @@ jobs:
           curl -fsSL -o weddive.apk "${{ inputs.apk_url }}"
           echo "${{ inputs.apk_sha256 }}  weddive.apk" | sha256sum -c -
           ls -l weddive.apk
+          python3 .github/scripts/apk_manifest.py weddive.apk | tee manifest.txt
 
       - name: Enable KVM group perms
         run: |

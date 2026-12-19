@@ -26,6 +26,7 @@ LOGS="$OUT/logs"
 SUMMARY="$OUT/SUMMARY.txt"
 mkdir -p "$SHOTS" "$LOGS"
 : > "$SUMMARY"
+[ -f manifest.txt ] && cp manifest.txt "$LOGS/a_apk_manifest.txt"
 
 say()  { echo "$*" | tee -a "$SUMMARY"; }
 res()  { printf '%-4s | %-34s | %s\n' "$1" "$2" "$3" | tee -a "$SUMMARY"; }
@@ -186,9 +187,12 @@ elif grep -aq "$PKG" "$LOGS/b_dumpsys_accessibility.txt"; then
 else
   res FAIL "b. service bound" "package absent from dumpsys accessibility"
 fi
-# relaunch so the app's own screen reflects the new state
-adb shell am force-stop "$PKG"; sleep 2
+# resume the app so its own screen re-reads the state. NOT force-stop: on this
+# image a force-stop clears enabled_accessibility_services (run 2 caught it in
+# logcat: "Force stopping com.walid.agent" then the setting changed).
+adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1; sleep 2
 adb shell am start -W -n "$ACT" >/dev/null 2>&1
+say "setting  : after relaunch, enabled_accessibility_services = $(adb shell settings get secure enabled_accessibility_services 2>/dev/null | tr -d '\r')"
 wait_ui '^دير المهمة$' 'app after enabling accessibility' 90
 sleep 4
 shot b2_after_enable
@@ -245,6 +249,9 @@ if wait_ui 'Start now|ابدأ الآن|ابدأ|Allow|السماح' 'MediaProje
   tap 'Entire screen|الشاشة بأكملها|Single app|تطبيق واحد' 'consent: whole screen' || true
   tap 'Start now|ابدأ الآن|ابدأ|Allow|السماح' 'consent: start' || true
   sleep 6
+  adb shell dumpsys activity services "$PKG" > "$LOGS/d_service_dumpsys.txt" 2>&1
+  say "service  : dumpsys activity services (foreground type):"
+  grep -a -i -E 'foreground|ServiceRecord' "$LOGS/d_service_dumpsys.txt" | head -6 | sed 's/^ */    /' | tee -a "$SUMMARY"
   uix d3_after_consent
   shot d3_after_consent
   rows
@@ -296,7 +303,8 @@ if adb shell dumpsys activity activities 2>/dev/null | grep -aq 'com.android.set
 else
   res FAIL "e. sir l settings" "settings not in the activity dumps"
 fi
-adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1
+adb shell am start -W -n "$ACT" >/dev/null 2>&1
+sleep 2
 
 # ------------------------------------------------------------ f. recording
 lcc
