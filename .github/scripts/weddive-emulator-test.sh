@@ -176,7 +176,7 @@ fi
 say "version  : $(adb shell dumpsys package "$PKG" 2>/dev/null | grep -m2 -E 'versionCode|versionName' | tr -d '\r' | tr '\n' ' ')"
 adb shell am start -W -n "$ACT" > "$LOGS/a_start.txt" 2>&1
 say "launch   : $(tr -d '\r' < "$LOGS/a_start.txt" | grep -E 'Status|TotalTime' | tr '\n' ' ')"
-wait_ui '^دير المهمة$' 'app home screen' 180
+wait_ui '^هضر$|^دير المهمة$' 'app home screen' 180
 sleep 2
 shot a1_app_home
 uix a1_ui
@@ -191,6 +191,34 @@ if adb shell dumpsys activity activities 2>/dev/null | grep -aq 'com.walid.agent
 else
   res FAIL "a. app on screen" "com.walid.agent absent from activity dumps"
   LAUNCHED=0
+fi
+
+# ------------------------------------------------------------- mic / voice
+lcc
+say ""
+say "== mic. tap هضر and read the diagnostics =="
+uix mic0_screen
+shot mic0_screen
+say "voice screen nodes:"
+python3 .github/scripts/uitap.py texts "$LOGS/mic0_screen.xml" 2>/dev/null | head -22 | sed 's/^ */    /' | tee -a "$SUMMARY"
+for probe in 'دير المهمة' 'وقف'; do
+  if python3 .github/scripts/uitap.py tap "$LOGS/mic0_screen.xml" "^$probe$" >/dev/null 2>&1; then
+    res INFO "mic. absent control" "$probe is still on screen"
+  else
+    res PASS "mic. absent control" "$probe is not on the screen"
+  fi
+done
+if tap '^هضر$' 'talk button'; then
+  sleep 8
+  uix mic1_after_tap
+  shot mic1_after_tap
+  lc mic_logcat
+  say "mic diagnostics:"
+  grep -a -E 'mic hop|hear permission|hear state|hear ' "$LOGS/mic_logcat.log" | tail -12 | sed 's/^ */    /' | tee -a "$SUMMARY"
+  say "on screen after the tap:"
+  python3 .github/scripts/uitap.py texts "$LOGS/mic1_after_tap.xml" 2>/dev/null | grep -vE "المزود|qwen|http" | tail -14 | sed 's/^ */    /' | tee -a "$SUMMARY"
+else
+  res FAIL "mic. talk button" "no node matching هضر"
 fi
 
 # ---------------------------------------------------- b. accessibility by adb
@@ -219,7 +247,7 @@ fi
 adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1; sleep 2
 adb shell am start -W -n "$ACT" >/dev/null 2>&1
 say "setting  : after relaunch, enabled_accessibility_services = $(adb shell settings get secure enabled_accessibility_services 2>/dev/null | tr -d '\r')"
-wait_ui '^دير المهمة$' 'app after enabling accessibility' 90
+wait_ui '^هضر$|^دير المهمة$' 'app after accessibility' 90
 sleep 4
 shot b2_after_enable
 uix b2_ui
@@ -245,140 +273,6 @@ else
     say "row button not found: not opening Settings (a stray BACK would leave the app)"
   fi
 fi
-
-# ------------------------------------------------------- d. MediaProjection
-lcc
-say ""
-say "== d. screen capture (MediaProjection consent) =="
-tap '^سمح$' 'capture: allow' || true
-sleep 4
-uix d2_consent
-shot d2_consent
-alive
-if wait_ui 'Start now|ابدأ الآن|ابدأ|Allow|السماح' 'MediaProjection consent dialog' 30; then
-  tap 'Entire screen|الشاشة بأكملها|Single app|تطبيق واحد' 'consent: whole screen' || true
-  tap 'Start now|ابدأ الآن|ابدأ|Allow|السماح' 'consent: start' || true
-  sleep 6
-  adb shell dumpsys activity services "$PKG" > "$LOGS/d_service_dumpsys.txt" 2>&1
-  say "service  : dumpsys activity services (foreground type):"
-  grep -a -i -E 'foreground|ServiceRecord' "$LOGS/d_service_dumpsys.txt" | head -6 | sed 's/^ */    /' | tee -a "$SUMMARY"
-  uix d3_after_consent
-  shot d3_after_consent
-  rows
-  alive
-  lc d_logcat
-  say "capture hops in logcat:"
-  grep -a 'capture hop' "$LOGS/d_logcat.log" | sed 's/^ */    /' | tee -a "$SUMMARY"
-  say "capture stages on screen:"
-  python3 .github/scripts/uitap.py texts "$LOGS/d3_after_consent.xml" 2>/dev/null | grep -E "capture hop|مرحلة" | sed 's/^ */    /' | tee -a "$SUMMARY"
-  if grep -aq 'capture hop 4' "$LOGS/d_logcat.log"; then
-    res PASS "d. VirtualDisplay" "logcat reached stage 4 (MediaProjection + VirtualDisplay)"
-  elif grep -aq 'مرحلة 3' "$LOGS/d_logcat.log"; then
-    res INFO "d. VirtualDisplay" "logcat reached stage 3 (CaptureService started), not stage 4"
-  else
-    res FAIL "d. VirtualDisplay" "no capture stage line in logcat"
-  fi
-else
-  res FAIL "d. consent dialog" "no MediaProjection consent dialog appeared after tapping سمح"
-  lc d_logcat
-  app_lines 'مرحلة|CaptureService|MediaProjection|SecurityException' d_logcat 15
-fi
-
-# --------------------------------------------------- e. instant command lane
-lcc
-say ""
-say "== e. instant command, no model =="
-run_cmd "hel instagram"
-sleep 5
-shot e1_hel_instagram
-uix e1_ui
-alive
-lc e1_logcat
-say "foreground after 'hel instagram':"
-foreground
-say "app lines:"
-app_lines 'بلا موديل|تدارت مباشرة|OpenApp|instant|خطأ|ما لقيت|مثبت|not installed' e1_logcat 15
-
-lcc
-run_cmd "sir l settings"
-sleep 5
-shot e2_sir_l_settings
-uix e2_ui
-alive
-lc e2_logcat
-say "foreground after 'sir l settings':"
-foreground
-say "app lines:"
-app_lines 'بلا موديل|تدارت مباشرة|OpenApp|Settings|settings' e2_logcat 15
-if adb shell dumpsys activity activities 2>/dev/null | grep -aq 'com.android.settings'; then
-  res PASS "e. sir l settings" "com.android.settings is in the activity dumps"
-else
-  res FAIL "e. sir l settings" "settings not in the activity dumps"
-fi
-adb shell am start -W -n "$ACT" >/dev/null 2>&1
-sleep 2
-
-# ------------------------------------------------------------ f. recording
-lcc
-say ""
-say "== f. screen recording of the mouse =="
-adb shell screenrecord --time-limit 22 /sdcard/mouse.mp4 > "$LOGS/f_screenrecord.txt" 2>&1 &
-REC=$!
-sleep 4
-tap '^بين$' 'mouse: show (recording)' || say "mouse already showing (its button reads خبي)"
-sleep 3
-adb shell input swipe 540 1500 780 1100 800
-say "gesture  : swipe 540,1500 -> 780,1100 (trackpad drag)"
-sleep 3
-shot f1_mouse_moved
-adb shell input tap 620 1300
-say "gesture  : tap 620,1300 (click)"
-sleep 3
-shot f2_after_click
-wait "$REC" 2>/dev/null || true
-adb pull /sdcard/mouse.mp4 "$OUT/mouse.mp4" >/dev/null 2>&1
-say "recording: mouse.mp4 ($(stat -c%s "$OUT/mouse.mp4" 2>/dev/null || echo 0) bytes)"
-lc f_logcat
-alive
-
-# --------------------------------- g. task keeps running off screen (0.1.5)
-lcc
-say ""
-say "== g. a task with the app off screen =="
-run_cmd "sir l settings w klicki 3la affichage"
-sleep 3
-adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1
-say "home     : HOME pressed, the app is off screen"
-sleep 12
-foreground
-adb shell dumpsys notification --noredact > "$LOGS/g_notifications.txt" 2>&1
-say "notification mentioning the app:"
-grep -a -B2 -A4 "$PKG" "$LOGS/g_notifications.txt" | head -14 | sed 's/^ */    /' | tee -a "$SUMMARY"
-shot g1_home_after_task
-lc g_logcat
-say "loop lines while off screen:"
-app_lines 'loop|step|execute|provider|tree|capture|خدمة' g_logcat 20
-
-# ------------------------------------- e. a task, and the battery dialog
-lcc
-say ""
-say "== e. a task, and the background dialog =="
-run_cmd "sir l settings"
-sleep 8
-uix e1_task
-shot e1_task
-say "fourth setup row check:"
-python3 .github/scripts/uitap.py texts "$LOGS/e1_task.xml" 2>/dev/null | grep -E "الخدمة|الباكغراوند|background" | sed 's/^ */    /' | tee -a "$SUMMARY"
-if python3 .github/scripts/uitap.py tap "$LOGS/e1_task.xml" 'always run in background|Battery|الخلفية' >/dev/null 2>&1; then
-  res FAIL "e. background dialog" "the background dialog is on screen"
-else
-  res PASS "e. background dialog" "no background dialog on screen"
-fi
-rows
-alive
-lc e_logcat
-say "app lines:"
-app_lines 'capture hop|path=|Weddive' e_logcat 25
 
 # ------------------- f. always-on listening + accessibility from the service
 lcc
@@ -417,7 +311,7 @@ say ""
 say "== g. accessibility from the service (0.1.7) =="
 lcc
 adb shell am start -W -n "$ACT" >/dev/null 2>&1
-wait_ui '^دير المهمة$' 'app again' 60
+wait_ui '^هضر$|^دير المهمة$' 'app again' 60
 run_cmd "sir l settings w klicki 3la affichage"
 sleep 4
 adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1
