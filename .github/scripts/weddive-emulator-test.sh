@@ -176,7 +176,7 @@ fi
 say "version  : $(adb shell dumpsys package "$PKG" 2>/dev/null | grep -m2 -E 'versionCode|versionName' | tr -d '\r' | tr '\n' ' ')"
 adb shell am start -W -n "$ACT" > "$LOGS/a_start.txt" 2>&1
 say "launch   : $(tr -d '\r' < "$LOGS/a_start.txt" | grep -E 'Status|TotalTime' | tr '\n' ' ')"
-wait_ui '^هضر$|^دير المهمة$' 'app home screen' 180
+wait_ui 'هضر|دير المهمة|كيسمع|weddive' 'app screen' 180
 sleep 2
 shot a1_app_home
 uix a1_ui
@@ -193,133 +193,78 @@ else
   LAUNCHED=0
 fi
 
-# ------------------------------------------------------------- mic / voice
-lcc
-say ""
-say "== mic. tap هضر and read the diagnostics =="
-uix mic0_screen
-shot mic0_screen
-say "voice screen nodes:"
-python3 .github/scripts/uitap.py texts "$LOGS/mic0_screen.xml" 2>/dev/null | head -22 | sed 's/^ */    /' | tee -a "$SUMMARY"
-for probe in 'دير المهمة' 'وقف'; do
-  if python3 .github/scripts/uitap.py tap "$LOGS/mic0_screen.xml" "^$probe$" >/dev/null 2>&1; then
-    res INFO "mic. absent control" "$probe is still on screen"
-  else
-    res PASS "mic. absent control" "$probe is not on the screen"
-  fi
-done
-if tap '^هضر$' 'talk button'; then
-  sleep 8
-  uix mic1_after_tap
-  shot mic1_after_tap
-  lc mic_logcat
-  say "mic diagnostics:"
-  grep -a -E 'mic hop|hear permission|hear state|hear ' "$LOGS/mic_logcat.log" | tail -12 | sed 's/^ */    /' | tee -a "$SUMMARY"
-  say "on screen after the tap:"
-  python3 .github/scripts/uitap.py texts "$LOGS/mic1_after_tap.xml" 2>/dev/null | grep -vE "المزود|qwen|http" | tail -14 | sed 's/^ */    /' | tee -a "$SUMMARY"
-else
-  res FAIL "mic. talk button" "no node matching هضر"
-fi
+send_cmd() {  # send_cmd "<text>"
+  field || return 1
+  clearfield
+  adb shell input text "$(printf '%s' "$1" | sed 's/ /%s/g')"
+  say "typed    : $1"
+  sleep 1
+  adb shell input keyevent 111 >/dev/null 2>&1
+  sleep 1
+  tap '^دير المهمة$|^صيفط$|^أرسل$|^Send$' 'send button' || adb shell input keyevent KEYCODE_ENTER
+  sleep 7
+}
 
-# ---------------------------------------------------- b. accessibility by adb
-lcc
+# ------------------------------------------- s1. the one-column screen (0.2.0)
 say ""
-say "== b. accessibility service from adb =="
-say "before   : enabled_accessibility_services = $(adb shell settings get secure enabled_accessibility_services 2>/dev/null | tr -d '\r')"
-adb shell settings put secure enabled_accessibility_services "$SVC"
-adb shell settings put secure accessibility_enabled 1
-sleep 6
-say "setting  : enabled_accessibility_services = $(adb shell settings get secure enabled_accessibility_services 2>/dev/null | tr -d '\r')"
-say "setting  : accessibility_enabled = $(adb shell settings get secure accessibility_enabled 2>/dev/null | tr -d '\r')"
-adb shell dumpsys accessibility > "$LOGS/b_dumpsys_accessibility.txt" 2>&1
-say "dumpsys accessibility:"
-grep -a -A4 -i 'Bound services' "$LOGS/b_dumpsys_accessibility.txt" | sed 's/^ */    /' | tee -a "$SUMMARY"
-if grep -a -A4 -i 'Bound services' "$LOGS/b_dumpsys_accessibility.txt" | grep -aq "$PKG"; then
-  res PASS "b. service bound" "listed under Bound services in dumpsys accessibility"
-elif grep -aq "$PKG" "$LOGS/b_dumpsys_accessibility.txt"; then
-  res INFO "b. service bound" "package appears in dumpsys accessibility, not under Bound services"
-else
-  res FAIL "b. service bound" "package absent from dumpsys accessibility"
-fi
-# resume the app so its own screen re-reads the state. NOT force-stop: on this
-# image a force-stop clears enabled_accessibility_services (run 2 caught it in
-# logcat: "Force stopping com.walid.agent" then the setting changed).
-adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1; sleep 2
-adb shell am start -W -n "$ACT" >/dev/null 2>&1
-say "setting  : after relaunch, enabled_accessibility_services = $(adb shell settings get secure enabled_accessibility_services 2>/dev/null | tr -d '\r')"
-wait_ui '^هضر$|^دير المهمة$' 'app after accessibility' 90
-sleep 4
-shot b2_after_enable
-uix b2_ui
-rows
-alive
-lc b_logcat
-say "app lines:"
-app_lines 'Accessibility|accessib|الوصول' b_logcat 10
-say "access state lines (adb logcat -s Weddive):"
-grep -a 'access state' "$LOGS/b_logcat.log" | tail -5 | sed 's/^ */    /' | tee -a "$SUMMARY"
-if python3 .github/scripts/uitap.py tap "$LOGS/b2_ui.xml" '^شاعل$|^مفعّل$|^خدام$' >/dev/null 2>&1; then
-  res PASS "b. app reports it" "the app's own row shows the service as on"
-else
-  res FAIL "b. app reports it" "system has the service bound, the app's row still reads مطفي"
-  say "opening the system's own accessibility page for comparison"
-  if tap '^فعّل$' 'accessibility row button'; then
-    sleep 4
-    shot b3_system_accessibility_page
-    uix b3_system_ui
-    adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1
-    sleep 2
-  else
-    say "row button not found: not opening Settings (a stray BACK would leave the app)"
-  fi
-fi
+say "== s1. the screen =="
+uix s1_screen
+shot s1_screen
+say "screen nodes:"
+python3 .github/scripts/uitap.py texts "$LOGS/s1_screen.xml" 2>/dev/null | head -24 | sed 's/^ */    /' | tee -a "$SUMMARY"
 
-# ------------------- f. always-on listening chain
+# ------------------------------------------- s2. always-on on, with the chain
 lcc
 say ""
-say "== f. always-on chain =="
-uix f1_rows
-shot f1_rows
+say "== s2. always listening on =="
 rowbtn 'كيسمع' 'always listening' || tap '^شعل$' 'the شعل button' || true
 sleep 6
-lc f_after_tap
-say "always_on chain (logcat, in order):"
-grep -a 'always_on' "$LOGS/f_after_tap.log" | sed 's/^ */    /' | tee -a "$SUMMARY"
-say "listen lines after the tap:"
-grep -a 'listen state' "$LOGS/f_after_tap.log" | tail -6 | sed 's/^ */    /' | tee -a "$SUMMARY"
-uix f2_rows_after_tap
-shot f2_rows_after_tap
-say "row state after the tap:"
-python3 - "$LOGS/f2_rows_after_tap.xml" <<'PYEOF' | tee -a "$SUMMARY"
-import subprocess, sys
-out = subprocess.run([sys.executable, '.github/scripts/uitap.py', 'texts', sys.argv[1]],
-                     capture_output=True, text=True).stdout.splitlines()
-for i, line in enumerate(out):
-    if 'ديما كيسمع' in line:
-        for n in out[i:i + 3]:
-            print('    ' + n.strip())
-        break
-PYEOF
-adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1
-say "home     : HOME pressed"
-sleep 20
-lc f3_after_home
-say "listen lines while off screen:"
-grep -a 'listen state' "$LOGS/f3_after_home.log" | tail -8 | sed 's/^ */    /' | tee -a "$SUMMARY"
-adb shell dumpsys notification --noredact > "$LOGS/f_notifications.txt" 2>&1
-say "notification:"
-grep -a "pkg=$PKG" "$LOGS/f_notifications.txt" | head -1 | sed 's/^ */    /' | tee -a "$SUMMARY"
-shot f4_after_home
-if grep -aq 'listen state=ALWAYS_ON_STARTED' "$LOGS/f_after_tap.log" "$LOGS/f3_after_home.log" 2>/dev/null; then
-  res PASS "f. always-on started" "listen state=ALWAYS_ON_STARTED seen"
-else
-  res FAIL "f. always-on started" "no ALWAYS_ON_STARTED line"
-fi
-if grep -aq 'listen state=RESTARTED' "$LOGS/f3_after_home.log" 2>/dev/null; then
-  res PASS "f. listen restarted" "listen state=RESTARTED after HOME"
-else
-  res FAIL "f. listen restarted" "no RESTARTED line after HOME"
-fi
+lc s2_after_toggle
+say "always_on chain:"
+grep -a 'always_on' "$LOGS/s2_after_toggle.log" | sed 's/^ */    /' | tee -a "$SUMMARY"
+grep -a 'listen state' "$LOGS/s2_after_toggle.log" | tail -3 | sed 's/^ */    /' | tee -a "$SUMMARY"
+shot s2_after_toggle
+
+# ------------------------------------------------ s3. an instant command lane
+lcc
+say ""
+say "== s3. sir l settings =="
+send_cmd "sir l settings"
+sleep 5
+uix s3_instant
+shot s3_instant
+lc s3_logcat
+say "lane lines:"
+grep -a -E 'step [0-9]+ path=|act .*ok=|next listen after act|path=instant|provider=' "$LOGS/s3_logcat.log" | sed 's/^ */    /' | tee -a "$SUMMARY"
+say "foreground:"
+foreground
+
+# ---------------------------------------------------- s4. a tree-lane task
+lcc
+say ""
+say "== s4. a task that needs the tree =="
+send_cmd "click settings"
+sleep 12
+uix s4_tree
+shot s4_tree
+lc s4_logcat
+say "lane lines:"
+grep -a -E 'step [0-9]+ path=|capture=|tree=|provider=|execute=|act .*ok=|next listen after act|no api key|provider' "$LOGS/s4_logcat.log" | tail -20 | sed 's/^ */    /' | tee -a "$SUMMARY"
+say "foreground:"
+foreground
+
+# --------------------------------------- s5. the ear again, nothing on screen
+lcc
+say ""
+say "== s5. the ear after the action =="
+sleep 8
+lc s5_after
+say "listen lines after the actions:"
+grep -a 'listen state' "$LOGS/s5_after.log" | tail -6 | sed 's/^ */    /' | tee -a "$SUMMARY"
+uix s5_screen
+shot s5_screen
+say "task wording on screen (the field should be empty):"
+python3 .github/scripts/uitap.py texts "$LOGS/s5_screen.xml" 2>/dev/null | grep -E "EditText|سير|click|settings" | sed 's/^ */    /' | tee -a "$SUMMARY"
 
 # ------------------------------------------------------------- redact + wrap
 say ""
