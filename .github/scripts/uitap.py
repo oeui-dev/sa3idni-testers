@@ -74,10 +74,11 @@ def main():
         for n, x, y in nodes(path):
             if x <= lx or abs(y - ly) > 70:
                 continue
-            if not labels(n):
+            vals = list(labels(n))
+            if not vals:
                 continue
             if best is None or x < best[0]:
-                best = (x, y, next(iter(labels(n))))
+                best = (x, y, vals[0])
         if not best:
             return 1
         print(f'{best[0]} {best[1]} {best[2]}')

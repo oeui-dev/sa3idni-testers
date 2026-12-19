@@ -280,7 +280,7 @@ say ""
 say "== f. always-on chain =="
 uix f1_rows
 shot f1_rows
-rowbtn '^ديما كيسمع$' 'always listening' || true
+rowbtn 'كيسمع' 'always listening' || tap '^شعل$' 'the شعل button' || true
 sleep 6
 lc f_after_tap
 say "always_on chain (logcat, in order):"
