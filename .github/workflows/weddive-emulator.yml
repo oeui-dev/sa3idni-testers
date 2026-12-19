@@ -1,0 +1,70 @@
+# weddive 0.1.2 (com.walid.agent) on a real Android emulator, with no model
+# and no API key: download the published APK, boot a headless API 34 phone,
+# install it, then run a scripted adb sequence (accessibility service, overlay,
+# MediaProjection consent, the instant-command lane, a screen recording).
+#
+# Everything it produces - logcat, screenshots, an mp4, a text summary - is
+# uploaded as a plain artifact so it can be read directly. Credential-looking
+# lines are stripped from the logs before upload (see .github/scripts/redact.py).
+#
+# Dec 19, 2026. This file is additive: agent-testers.yml is untouched.
+name: weddive emulator
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: APK to install
+        default: https://soulima.pages.dev/weddive/w012.apk
+      apk_sha256:
+        description: Expected sha256 of that APK (the run fails if it does not match)
+        default: 38b5d083112428e4fec0fac1ec8bdf90dbc15feb0a8d0cb3f90334b5d826025d
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weddive-emulator
+  cancel-in-progress: false
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the APK and check its sha256
+        run: |
+          curl -fsSL -o weddive.apk "${{ inputs.apk_url }}"
+          echo "${{ inputs.apk_sha256 }}  weddive.apk" | sha256sum -c -
+          ls -l weddive.apk
+
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run weddive on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash .github/scripts/weddive-emulator-test.sh
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weddive-emulator-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
