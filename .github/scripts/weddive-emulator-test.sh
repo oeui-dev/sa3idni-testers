@@ -220,27 +220,6 @@ else
   fi
 fi
 
-# ------------------------------------------------------- c. overlay + cursor
-lcc
-say ""
-say "== c. overlay permission and floating cursor =="
-adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
-say "appops   : $(adb shell appops get "$PKG" SYSTEM_ALERT_WINDOW 2>/dev/null | tr -d '\r')"
-adb shell dumpsys window windows > "$LOGS/c_windows_before.txt" 2>&1
-tap '^بين$' 'mouse: show' || true
-sleep 4
-adb shell dumpsys window windows > "$LOGS/c_windows_after.txt" 2>&1
-say "overlay  : windows mentioning $PKG before=$(grep -ac "$PKG" "$LOGS/c_windows_before.txt") after=$(grep -ac "$PKG" "$LOGS/c_windows_after.txt")"
-say "overlay  : windows of type APPLICATION_OVERLAY:"
-grep -a -i -B2 -A2 'APPLICATION_OVERLAY' "$LOGS/c_windows_after.txt" | head -12 | sed 's/^ */    /' | tee -a "$SUMMARY"
-shot c1_after_show_mouse
-uix c1_ui
-rows
-alive
-lc c_logcat
-say "app lines:"
-app_lines 'Mouse|mouse|overlay|الماوس' c_logcat 12
-
 # ------------------------------------------------------- d. MediaProjection
 lcc
 say ""
@@ -262,9 +241,11 @@ if wait_ui 'Start now|ابدأ الآن|ابدأ|Allow|السماح' 'MediaProje
   rows
   alive
   lc d_logcat
-  say "capture stages in logcat:"
-  app_lines 'مرحلة|CaptureService|VirtualDisplay|MediaProjection|SecurityException' d_logcat 25
-  if grep -aq 'مرحلة 4' "$LOGS/d_logcat.log"; then
+  say "capture hops in logcat:"
+  grep -a 'capture hop' "$LOGS/d_logcat.log" | sed 's/^ */    /' | tee -a "$SUMMARY"
+  say "capture stages on screen:"
+  python3 .github/scripts/uitap.py texts "$LOGS/d3_after_consent.xml" 2>/dev/null | grep -E "capture hop|مرحلة" | sed 's/^ */    /' | tee -a "$SUMMARY"
+  if grep -aq 'capture hop 4' "$LOGS/d_logcat.log"; then
     res PASS "d. VirtualDisplay" "logcat reached stage 4 (MediaProjection + VirtualDisplay)"
   elif grep -aq 'مرحلة 3' "$LOGS/d_logcat.log"; then
     res INFO "d. VirtualDisplay" "logcat reached stage 3 (CaptureService started), not stage 4"
@@ -351,6 +332,27 @@ shot g1_home_after_task
 lc g_logcat
 say "loop lines while off screen:"
 app_lines 'loop|step|execute|provider|tree|capture|خدمة' g_logcat 20
+
+# ------------------------------------- e. a task, and the battery dialog
+lcc
+say ""
+say "== e. a task, and the background dialog =="
+run_cmd "sir l settings"
+sleep 8
+uix e1_task
+shot e1_task
+say "fourth setup row check:"
+python3 .github/scripts/uitap.py texts "$LOGS/e1_task.xml" 2>/dev/null | grep -E "الخدمة|الباكغراوند|background" | sed 's/^ */    /' | tee -a "$SUMMARY"
+if python3 .github/scripts/uitap.py tap "$LOGS/e1_task.xml" 'always run in background|Battery|الخلفية' >/dev/null 2>&1; then
+  res FAIL "e. background dialog" "the background dialog is on screen"
+else
+  res PASS "e. background dialog" "no background dialog on screen"
+fi
+rows
+alive
+lc e_logcat
+say "app lines:"
+app_lines 'capture hop|path=|Weddive' e_logcat 25
 
 # ------------------------------------------------------------- redact + wrap
 say ""
